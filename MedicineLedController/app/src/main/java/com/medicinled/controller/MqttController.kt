@@ -30,6 +30,8 @@ object MqttController {
         val pending: Command? = null,
         /** Last command confirmed by the device (its LEDs are blinking). */
         val active: Command? = null,
+        /** All LEDs are switched off (by hand or for the night). */
+        val ledsOff: Boolean = false,
         val banner: Banner? = null,
         val lastFeedback: String? = null,
         val lastFeedbackAt: Long = 0L,
@@ -37,8 +39,7 @@ object MqttController {
 
     private const val ACK_TIMEOUT_MS = 10_000L
     private const val RETRY_DELAY_MS = 15_000L
-    /** "Turn everything off": sent on the command feed, also as the MQTT Last Will. */
-    private val OFF_PAYLOAD = Command.SPEGNI_TUTTO.payload.toByteArray()
+    private const val SYNC_WINDOW_MS = 5_000L
 
     var state = State()
         private set
@@ -49,6 +50,8 @@ object MqttController {
     private var client: MqttAsyncClient? = null
     private var username = ""
     private var users = 0
+    /** Until this time, the next feedback message is the feed's last value sent back by Adafruit IO (see [requestState]). */
+    private var syncUntil = 0L
 
     private val ackTimeout = Runnable {
         if (state.pending != null) {
@@ -156,15 +159,12 @@ object MqttController {
         client = c
         c.setCallback(object : MqttCallbackExtended {
             override fun connectComplete(reconnect: Boolean, serverURI: String?) {
+                // A reminder must keep blinking whatever happens to this phone's connection, so nothing is sent
+                // here: the app only asks what the LEDs show now (the device may have changed while we were away).
                 subscribe(c)
                 main.post {
                     if (client !== c) return@post
-                    // After a dropped connection we cannot know whether the broker already sent our will, so
-                    // end in the safe state: lights off, and the UI back to the grid.
-                    val wasActive = reconnect && state.active != null
-                    if (wasActive) publishOff(c)
-                    update(state.copy(connection = Connection.CONNECTED, connectionError = null,
-                        active = if (wasActive) null else state.active))
+                    update(state.copy(connection = Connection.CONNECTED, connectionError = null))
                 }
             }
 
@@ -184,9 +184,7 @@ object MqttController {
             userName = settings.username
             password = settings.key.toCharArray()
             isAutomaticReconnect = true
-            // Safety net: if this app dies without a clean disconnect (crash, kill, lost network), the broker
-            // publishes "turn everything off" on our behalf so the LEDs never keep blinking unattended.
-            setWill(commandTopic(), OFF_PAYLOAD, 1, false)
+            // No Last Will: when the phone sleeps or loses the network, the reminder must keep blinking.
             isCleanSession = true
             keepAliveInterval = 30
             connectionTimeout = 15
@@ -220,8 +218,27 @@ object MqttController {
     private fun subscribe(c: MqttAsyncClient) {
         val topics = arrayOf("$username/feeds/${Command.FEEDBACK_FEED}", "$username/errors", "$username/throttle")
         try {
-            c.subscribe(topics, IntArray(topics.size) { 1 })
+            c.subscribe(topics, IntArray(topics.size) { 1 }, null, object : IMqttActionListener {
+                override fun onSuccess(token: IMqttToken?) = requestState(c)
+                override fun onFailure(token: IMqttToken?, e: Throwable?) {}
+            })
         } catch (_: MqttException) {
+        }
+    }
+
+    /**
+     * Asks Adafruit IO to resend the last value of the feedback feed ("/get"). The device publishes its state there
+     * on every change and (re)connection, so this tells which reminder is blinking or whether the LEDs are off.
+     */
+    private fun requestState(c: MqttAsyncClient) {
+        main.post {
+            if (client !== c) return@post
+            syncUntil = System.currentTimeMillis() + SYNC_WINDOW_MS
+            try {
+                c.publish("$username/feeds/${Command.FEEDBACK_FEED}/get", ByteArray(0), 0, false)
+            } catch (_: MqttException) {
+                syncUntil = 0L
+            }
         }
     }
 
@@ -232,29 +249,39 @@ object MqttController {
             return
         }
         val now = System.currentTimeMillis()
+        // The answer to requestState() only updates what the panel shows: it is an old message, not a new reply.
+        val sync = now < syncUntil
+        syncUntil = 0L
         when {
-            payload == "OK:${Command.UPDATE_ACK}" -> {
+            !sync && payload == "OK:${Command.UPDATE_ACK}" -> {
                 main.removeCallbacks(ackTimeout)
                 update(state.copy(pending = null, active = null, lastFeedback = payload, lastFeedbackAt = now))
                 showBanner(BannerKind.SUCCESS, "Aggiornamento avviato", "Il dispositivo si riavvia tra circa un minuto")
             }
             payload.startsWith("OK:") -> {
                 val command = Command.fromAck(payload.removePrefix("OK:"))
-                main.removeCallbacks(ackTimeout)
-                update(
-                    state.copy(
-                        pending = null,
-                        active = if (command == Command.SPEGNI_TUTTO) null else command ?: state.active,
-                        lastFeedback = payload,
-                        lastFeedbackAt = now,
-                    )
-                )
-                if (command == Command.SPEGNI_TUTTO) {
-                    showBanner(BannerKind.SUCCESS, "Comando ricevuto", "Promemoria spenti")
-                } else {
-                    showBanner(BannerKind.SUCCESS, "Comando ricevuto", "LED in corso di lampeggio")
+                var next = when (command) {
+                    null -> state
+                    Command.LED_SPENTI -> state.copy(active = null, ledsOff = true)
+                    Command.LED_ACCESI, Command.SPEGNI_TUTTO -> state.copy(active = null, ledsOff = false)
+                    else -> state.copy(active = command, ledsOff = false)
                 }
+                if (sync) {
+                    update(next)
+                    return
+                }
+                main.removeCallbacks(ackTimeout)
+                next = next.copy(pending = null, lastFeedback = payload, lastFeedbackAt = now)
+                update(next)
+                val detail = when (command) {
+                    Command.SPEGNI_TUTTO -> "Promemoria spenti"
+                    Command.LED_SPENTI -> "LED spenti"
+                    Command.LED_ACCESI -> "LED accesi"
+                    else -> "LED in corso di lampeggio"
+                }
+                showBanner(BannerKind.SUCCESS, "Comando ricevuto", detail)
             }
+            sync -> {}
             payload.startsWith("ERRORE") -> {
                 main.removeCallbacks(ackTimeout)
                 update(state.copy(pending = null, lastFeedback = payload, lastFeedbackAt = now))
@@ -269,29 +296,15 @@ object MqttController {
         main.removeCallbacks(ackTimeout)
         val c = client ?: return
         client = null
-        // A clean disconnect does not trigger the will, so turn the lights off explicitly if they are blinking.
-        closeQuietly(c, turnOff = state.active != null)
-        update(state.copy(connection = Connection.DISCONNECTED, connectionError = null, pending = null, active = null))
+        // Leaving the app does not touch the LEDs: a reminder keeps blinking until someone turns it off.
+        closeQuietly(c)
+        update(state.copy(connection = Connection.DISCONNECTED, connectionError = null, pending = null))
     }
 
     private fun commandTopic() = "$username/feeds/${Command.COMMAND_FEED}"
 
-    private fun publishOff(c: MqttAsyncClient) {
-        try {
-            c.publish(commandTopic(), OFF_PAYLOAD, 1, false)
-        } catch (_: MqttException) {
-        }
-    }
-
-    private fun closeQuietly(c: MqttAsyncClient, turnOff: Boolean = false) {
-        val topic = commandTopic()
+    private fun closeQuietly(c: MqttAsyncClient) {
         Thread {
-            try {
-                if (turnOff && c.isConnected) {
-                    c.publish(topic, OFF_PAYLOAD, 1, false).waitForCompletion(3000)
-                }
-            } catch (_: Exception) {
-            }
             try {
                 if (c.isConnected) c.disconnectForcibly(500, 1000)
             } catch (_: Exception) {

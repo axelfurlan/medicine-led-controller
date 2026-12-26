@@ -29,11 +29,14 @@ There are no tests. `.esphome/` (ESPHome build output) is git-ignored; ignore it
 ## Firmware behaviour (`led-farmaci.yaml`)
 
 - MQTT starts only once Wi-Fi is connected (`mqtt: enable_on_boot: false` + `wifi: on_connect: mqtt.enable`). Starting it at boot made the broker lookup fail instantly (no network yet) and ESPHome then waited a fixed 20 s before retrying.
-- Boot and MQTT disconnect: all LEDs red with the `lampeggio_errore` blink script. MQTT `on_connect` clears this and shows steady red.
-- Each moment `<id>` has an `on_message` handler on the single command topic (filtered with `payload: "<id>"`; `off` turns everything off) and a `lampeggio_<id>` script. The script blinks green the segments assigned to that moment, while all other segments stay red. `modalita_attiva` (global) holds the active moment ID.
+- `api: reboot_timeout: 0s` is required: by default ESPHome reboots the device every 15 minutes when no API client (Home Assistant) is connected, and nothing connects here. `wifi: power_save_mode: none` keeps the link (and MQTT) stable.
+- A reminder must keep blinking until someone turns it off. MQTT disconnects and reconnects do not change the state; the moment scripts do not depend on `mqtt_connesso`. `lampeggio_errore` (all LEDs blink red) runs at boot until MQTT connects, and after a disconnect only once it has lasted `MQTT_ERROR_GRACE` (30 s, `errore_ritardato`), and only while idle (LEDs on, no reminder).
+- Each moment `<id>` has an `on_message` handler on the single command topic (filtered with `payload: "<id>"`) and a `lampeggio_<id>` script. The script blinks green the segments assigned to that moment, while all other segments stay red. `modalita_attiva` (global) holds the active moment ID. `off` ends the reminder (steady red, or stays dark if the LEDs are off).
+- LEDs on/off: `led_abilitati` (global). `led_spenti` / `led_accesi` payloads run the `spegni_led` / `accendi_led` scripts (dark / steady red, both end any reminder). An SNTP `time` component (`TIMEZONE`) runs them at `NIGHT_OFF_HOUR` (23) and `NIGHT_ON_HOUR` (7); on the first time sync after a boot the schedule is applied once. A moment command always switches the LEDs on.
+- `led_abilitati` and `modalita_salvata` (the active moment as 1 + its index, 0 = none) are saved in flash (`restore_value`), so a reboot resumes a reminder and stays dark at night. `on_boot` maps the index back to `modalita_attiva`.
 - Entity IDs: `strip_<n>` is the physical strip (internal). `seg_<n>_<m>` is a partition named after the segment.
 - `rmt_symbols` is 128 for up to 4 strips and 64 for 5, so the ESP32's 512 RMT symbols are not exceeded.
-- The device publishes feedback to the feedback feed: `OK:<moment id>`, `OK:spento` (off) or `ERRORE:payload_non_valido`. The moment IDs `nessuna`, `spento`, `errore` and `off` are reserved. Unknown command payloads get `ERRORE:payload_non_valido` from a catch-all handler.
+- The device publishes feedback to the feedback feed: `OK:<moment id>`, `OK:spento` (off), `OK:led_spenti`, `OK:led_accesi` or `ERRORE:payload_non_valido`. On every MQTT connect it publishes its current state in the same form, so the feed's last value always says what the LEDs show (the app reads it with `/get`). The moment IDs `nessuna`, `spento`, `errore`, `off`, `update`, `led_spenti` and `led_accesi` are reserved. Unknown command payloads get `ERRORE:payload_non_valido` from a catch-all handler.
 
 ## Security: MQTT and API
 
@@ -59,9 +62,9 @@ Release: click **Publish firmware…** in the configurator (bottom bar). It rege
 
 ## MQTT protocol (shared contract)
 
-There are only two feeds, so the free Adafruit IO plan (10 feeds) is never a limit. Commands go to `<user>/feeds/<command_feed>` (`led-farmaci-command`) with the moment id as payload, or `off` to turn everything off. The device answers on `<feedback_feed>`. The app also subscribes to `<user>/errors` and `<user>/throttle`.
+There are only two feeds, so the free Adafruit IO plan (10 feeds) is never a limit. Commands go to `<user>/feeds/<command_feed>` (`led-farmaci-command`) with the moment id as payload, `off` to end the reminder (steady red), or `led_spenti` / `led_accesi` to switch all LEDs off / on. The device answers on `<feedback_feed>`. The app also subscribes to `<user>/errors` and `<user>/throttle`.
 
-**The app is not generated from the configuration.** `Command.kt` hardcodes each button's payload, which must equal a moment id in `configuration.json`, and the ack (`OK:<id>`). Keep `Command.kt` and the configured moment ids in sync by hand, and re-copy `configuration.json` into the app's assets. Adafruit IO throttles publishing, and the app's ACK timeout is 10 s.
+**The app is not generated from the configuration.** `Command.kt` hardcodes each button's payload, which must equal a moment id in `configuration.json`, and the ack (`OK:<id>`). Keep `Command.kt` and the configured moment ids in sync by hand. Adafruit IO throttles publishing, and the app's ACK timeout is 10 s.
 
 ## Commands
 
@@ -79,7 +82,8 @@ cd MedicineLedController && ./gradlew assembleDebug    # Android build (gradlew.
 - `MqttController`: singleton Paho `MqttAsyncClient` shared by the activity and the overlay. It is reference-counted via `acquire()`/`release()`, so the connection stays open while any screen uses it. `State` is pushed to listeners on the main thread. It handles the pending → active command lifecycle and the banner.
 - `OverlayService`: foreground service that draws the draggable floating button and `CommandPanel` over other apps (needs the "Display over other apps" permission).
 - `Command.kt`: the command list (UI tiles and topic mapping). `AppSettings`: SharedPreferences for the Adafruit IO username and key. `MainActivity`: settings screen.
-- `MedicineCatalog` reads `app/src/main/assets/configuration.json` (a **copy** of the root file: re-copy it after reconfiguring) to list the medicines of the active command in `CommandPanel`'s active view. Moment ids are matched to `Command.ack`; `Command.displayNames` overrides this for Lokelma and the pens.
-- Safety: `MqttController` sets an MQTT Last Will (`off` on the command feed) and sends all-off before a clean disconnect or after a reconnect while a command is active. Keep this when touching connection code.
+- `MedicineCatalog` reads the APK's `assets/configuration.json` to list the medicines of the active command in `CommandPanel`'s active view. Moment ids are matched to `Command.ack`; `Command.displayNames` overrides this for Lokelma and the pens. `app/build.gradle.kts` packs the root `configuration.json` (the real, git-ignored one) into the APK when it exists, instead of the dummy `src/main/assets` copy; without it the app shows "Medicine 1", "Medicine 2"… Never commit the real file into `src/main/assets`.
+- Reminders persist: `MqttController` has **no** MQTT Last Will and never sends `off` by itself (on disconnect, reconnect or leaving the app). That old fail-safe made the LEDs go back to steady red whenever the phone slept or left the app. After subscribing, it publishes to `<feedback_feed>/get` so Adafruit IO resends the feed's last value; the reply (within `SYNC_WINDOW_MS`) updates `active`/`ledsOff` without a banner.
+- `CommandPanel` shows one of `LED_SPENTI` / `LED_ACCESI` under the grid, depending on `State.ledsOff`.
 - Port 8883 uses TLS, 1883 is plain. UI strings are in Italian.
 - `MedicineLedController.zip` in the root is an archived copy of the app. Don't edit it.

@@ -31,7 +31,7 @@ class CommandTile(context: Context, val command: Command, iconWidthDp: Int, icon
     private val bg = context.rounded(command.color, 22)
     private var animator: ValueAnimator? = null
     private var highlight = Highlight.NONE
-    private val dark = command == Command.SPEGNI_TUTTO
+    private val dark = command in Command.CONTROLS
     private val argb = ArgbEvaluator()
 
     init {
@@ -96,7 +96,8 @@ class CommandTile(context: Context, val command: Command, iconWidthDp: Int, icon
 }
 
 /**
- * The "Farmaci" panel: header, 2x4 grid of commands, "Spegni" (active view only) and a feedback banner.
+ * The "Farmaci" panel: header, 2x4 grid of commands with "Spegni LED"/"Accendi LED" under it, "Spegni" (active view
+ * only) and a feedback banner.
  * [onSettings] / [onQuit] / [onClose] add the gear / exit / X buttons to the header when not null.
  */
 class CommandPanel(
@@ -107,6 +108,8 @@ class CommandPanel(
 ) : LinearLayout(context) {
     private val tiles = mutableListOf<CommandTile>()
     private val gridView = LinearLayout(context)
+    private lateinit var ledsOffTile: CommandTile
+    private lateinit var ledsOnTile: CommandTile
     private val activeView = LinearLayout(context)
     private val activeContent = LinearLayout(context).apply { orientation = VERTICAL }
     private var shownCommand: Command? = null
@@ -142,6 +145,10 @@ class CommandPanel(
         addRow(Command.PRANZO, Command.LOKELMA, heightDp = 104, iconW = 48, iconH = 48)
         addRow(Command.PRIMA_CENA, Command.DOPO_CENA, heightDp = 112, iconW = 48, iconH = 48)
         addRow(Command.INSULINA_PASTI, Command.INSULINA_NOTTE, heightDp = 132, iconW = 110, iconH = 48)
+        // One switch for all the LEDs: only the tile for the opposite of the current state is shown.
+        val ledsParams = { LayoutParams(LayoutParams.MATCH_PARENT, context.dp(64)).apply { topMargin = context.dp(12) } }
+        ledsOffTile = addTile(Command.LED_SPENTI, gridView, ledsParams(), 32, 32)
+        ledsOnTile = addTile(Command.LED_ACCESI, gridView, ledsParams(), 32, 32)
         addView(gridView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         // While a command is blinking, the grid is replaced by this view: the active tile, its medicines and "Spegni".
@@ -256,17 +263,20 @@ class CommandPanel(
         activeContent.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(12) })
     }
 
-    private fun addTile(command: Command, parent: LinearLayout, params: LayoutParams, iconW: Int, iconH: Int) {
+    private fun addTile(command: Command, parent: LinearLayout, params: LayoutParams, iconW: Int, iconH: Int): CommandTile {
         val tile = CommandTile(context, command, iconW, iconH)
         tile.setOnClickListener { MqttController.send(command) }
         tiles += tile
         parent.addView(tile, params)
+        return tile
     }
 
     fun render(state: MqttController.State) {
         if (state.active != shownCommand) showActive(state.active)
         gridView.visibility = if (state.active == null) VISIBLE else GONE
         activeView.visibility = if (state.active == null) GONE else VISIBLE
+        ledsOffTile.visibility = if (state.ledsOff) GONE else VISIBLE
+        ledsOnTile.visibility = if (state.ledsOff) VISIBLE else GONE
         activeTile?.setHighlight(CommandTile.Highlight.ACTIVE)
 
         for (tile in tiles) {
@@ -280,7 +290,7 @@ class CommandPanel(
         }
 
         val (label, color) = connectionLabel(state)
-        connectionText.text = "● $label"
+        connectionText.text = "● $label" + if (state.ledsOff) " · LED spenti" else ""
         connectionText.setTextColor(color)
 
         val b = state.banner

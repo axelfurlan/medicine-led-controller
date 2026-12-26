@@ -5,8 +5,9 @@ import android.graphics.Color
 /**
  * Commands understood by the ESP32 firmware (led-farmaci.yaml).
  * Each one publishes its [payload] to the single command feed `<username>/feeds/led-farmaci-command`
- * (the moment id from configuration.json, or "off"); the device answers on the feedback feed with
- * "OK:<ack>" or "ERRORE:<reason>".
+ * (the moment id from configuration.json, "off", "led_spenti" or "led_accesi"); the device answers on the
+ * feedback feed with "OK:<ack>" or "ERRORE:<reason>". It also publishes its current state there in the same form
+ * whenever it (re)connects, so the last value of that feed always says what the LEDs show.
  */
 enum class Command(
     val label: String,
@@ -26,8 +27,13 @@ enum class Command(
     DOPO_CENA("Cena", "Dopo", "after_dinner", "after_dinner", Color.rgb(255, 150, 140), R.drawable.ic_sunset),
     INSULINA_PASTI("Insulina pasti", "NovoRapid FlexPen®", "meals_insulin_pen", "meals_insulin_pen", Color.rgb(205, 230, 255), R.drawable.ic_pen_novorapid, listOf("NovoRapid FlexPen®")),
     INSULINA_NOTTE("Insulina notte", "Toujeo SoloStar®", "night_insulin_pen", "night_insulin_pen", Color.rgb(207, 243, 222), R.drawable.ic_pen_toujeo, listOf("Toujeo SoloStar®")),
-    SPEGNI_TUTTO("Spegni", null, "off", "spento", Color.rgb(85, 92, 104), R.drawable.ic_power);
-    // Payloads and acks match configuration.json: moments[].id, and "off" for everything off.
+    /** Ends the reminder: all LEDs back to steady red. */
+    SPEGNI_TUTTO("Spegni", null, "off", "spento", Color.rgb(85, 92, 104), R.drawable.ic_power),
+    /** All LEDs dark (the device also does this by itself at 23:00). */
+    LED_SPENTI("Spegni LED", null, "led_spenti", "led_spenti", Color.rgb(85, 92, 104), R.drawable.ic_moon),
+    /** All LEDs back on, steady red (the device also does this by itself at 7:00). */
+    LED_ACCESI("Accendi LED", null, "led_accesi", "led_accesi", Color.rgb(85, 92, 104), R.drawable.ic_sun);
+    // Payloads and acks match configuration.json: moments[].id; "off", "led_spenti" and "led_accesi" are fixed.
 
     companion object {
         const val COMMAND_FEED = "led-farmaci-command"
@@ -38,5 +44,8 @@ enum class Command(
         const val UPDATE_ACK = "aggiornamento"
 
         fun fromAck(ack: String): Command? = entries.firstOrNull { it.ack == ack }
+
+        /** Dark tiles with the icon beside the label (not a medicine moment). */
+        val CONTROLS = setOf(SPEGNI_TUTTO, LED_SPENTI, LED_ACCESI)
     }
 }

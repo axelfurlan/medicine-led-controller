@@ -31,10 +31,13 @@ It has three parts that talk through one [Adafruit IO](https://io.adafruit.com) 
 ## MQTT protocol
 
 All commands go to `<user>/feeds/led-farmaci-command`; the payload is a moment id from `configuration.json`
-(for example `lunch`) or `off`. The device answers on `<user>/feeds/led-farmaci-feedback` with `OK:<id>`,
-`OK:spento` or `ERRORE:<reason>`. The app hardcodes its buttons in `Command.kt`, so keep those payloads in sync
-with the moment ids you configure. The app also sets an MQTT Last Will (`off`), so the LEDs are switched off
-if the app crashes or is killed.
+(for example `lunch`), `off` (end the reminder: steady red), `led_spenti` (all LEDs dark) or `led_accesi`
+(all LEDs back on, steady red). The device answers on `<user>/feeds/led-farmaci-feedback` with `OK:<id>`,
+`OK:spento`, `OK:led_spenti`, `OK:led_accesi` or `ERRORE:<reason>`, and publishes its current state there on
+every MQTT (re)connection. The app hardcodes its buttons in `Command.kt`, so keep those payloads in sync with the
+moment ids you configure. A reminder keeps blinking until someone turns it off, whatever happens to the phone.
+
+Every night the device switches all LEDs off at 23:00 and back on (steady red) at 7:00 (SNTP time, Europe/Rome).
 
 The app's UI text is in Italian. `CLAUDE.md` contains notes for working on the code with Claude Code.
 
