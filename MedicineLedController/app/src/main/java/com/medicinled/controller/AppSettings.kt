@@ -45,6 +45,33 @@ object AppSettings {
         return id
     }
 
+    /** LibreLinkUp follower account (not the patient's own LibreView account): its email and password. */
+    data class Libre(val email: String, val password: String) {
+        val isComplete get() = email.isNotBlank() && password.isNotBlank()
+    }
+
+    fun loadLibre(context: Context): Libre {
+        val p = prefs(context)
+        return Libre(p.getString("libre_email", "") ?: "", p.getString("libre_password", "") ?: "")
+    }
+
+    fun saveLibre(context: Context, l: Libre) {
+        prefs(context).edit().putString("libre_email", l.email).putString("libre_password", l.password).apply()
+    }
+
+    fun glucoseChartExpanded(context: Context) = prefs(context).getBoolean("glucose_chart", true)
+
+    fun setGlucoseChartExpanded(context: Context, expanded: Boolean) {
+        prefs(context).edit().putBoolean("glucose_chart", expanded).apply()
+    }
+
+    /** How long the patient's sensor lasts: 15 days (FreeStyle Libre 2 Plus, the one in use) or 14 (Libre 2). LibreLinkUp does not say. */
+    fun sensorDays(context: Context) = prefs(context).getInt("sensor_days", 15)
+
+    fun setSensorDays(context: Context, days: Int) {
+        prefs(context).edit().putInt("sensor_days", days).apply()
+    }
+
     fun bubblePosition(context: Context): Pair<Int, Int>? {
         val p = prefs(context)
         if (!p.contains("bubble_x")) return null

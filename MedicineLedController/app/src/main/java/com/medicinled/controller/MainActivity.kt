@@ -17,6 +17,8 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 
@@ -34,6 +36,9 @@ class MainActivity : Activity() {
     private lateinit var deviceStatus: TextView
     private lateinit var overlayButton: Button
     private lateinit var updateButton: Button
+    private lateinit var libreEmail: EditText
+    private lateinit var librePassword: EditText
+    private lateinit var libreStatus: TextView
     private lateinit var panel: CommandPanel
 
     private val listener: (MqttController.State) -> Unit = { render(it) }
@@ -75,6 +80,33 @@ class MainActivity : Activity() {
         status = TextView(this).apply { textSize = 15f; setPadding(0, dp(8), 0, 0) }
         root.addView(status)
 
+        section(root, "Glicemia (LibreLinkUp)")
+        root.addView(TextView(this).apply {
+            text = "Mostra la glicemia del sensore FreeStyle Libre nel pannello. Usa un account LibreLinkUp (l'app per " +
+                "chi segue il paziente) che il paziente ha invitato dall'app FreeStyle Libre: Menu > App connesse > LibreLinkUp. " +
+                "Lascia vuoto per nascondere la glicemia."
+            textSize = 14f; setTextColor(Color.DKGRAY)
+        })
+        libreEmail = addField(root, "Email LibreLinkUp", "")
+        libreEmail.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        librePassword = addField(root, "Password LibreLinkUp", "", true)
+        root.addView(Button(this).apply { text = "Salva glicemia"; setOnClickListener { saveLibre() } })
+        libreStatus = TextView(this).apply { textSize = 15f; setPadding(0, dp(8), 0, 0) }
+        root.addView(libreStatus)
+        root.addView(TextView(this).apply { text = "Durata del sensore"; setPadding(0, dp(12), 0, dp(2)) })
+        val sensorChoice = RadioGroup(this)
+        listOf(15 to "FreeStyle Libre 2 Plus (15 giorni)", 14 to "FreeStyle Libre 2 (14 giorni)").forEach { (days, label) ->
+            sensorChoice.addView(RadioButton(this).apply {
+                id = days; text = label; textSize = 15f
+                isChecked = AppSettings.sensorDays(this@MainActivity) == days
+            })
+        }
+        sensorChoice.setOnCheckedChangeListener { _, days ->
+            AppSettings.setSensorDays(this, days)
+            GlucoseMonitor.redraw()
+        }
+        root.addView(sensorChoice)
+
         section(root, "Firmware")
         root.addView(TextView(this).apply {
             text = "Scarica e installa l'ultima versione del firmware sul dispositivo, anche fuori casa."
@@ -88,6 +120,9 @@ class MainActivity : Activity() {
         port.setText(settings.port.toString())
         username.setText(settings.username)
         key.setText(settings.key)
+        val libre = AppSettings.loadLibre(this)
+        libreEmail.setText(libre.email)
+        librePassword.setText(libre.password)
         if (!settings.isComplete) status.text = "Inserisci i dati di connessione."
 
         setContentView(ScrollView(this).apply { addView(root) })
@@ -219,5 +254,15 @@ class MainActivity : Activity() {
             if (connection.port == 8883 || connection.port == 443) "" else
                 "\nAttenzione: connessione non cifrata, la chiave AIO viaggia in chiaro. Usa la porta 8883."
         MqttController.reconnect()
+    }
+
+    private fun saveLibre() {
+        val libre = AppSettings.Libre(libreEmail.text.toString().trim(), librePassword.text.toString())
+        if (libre.email.isBlank() != libre.password.isBlank()) {
+            libreStatus.text = "Inserisci sia l'email sia la password (oppure svuota entrambe)."; return
+        }
+        AppSettings.saveLibre(this, libre)
+        libreStatus.text = if (libre.isComplete) "Salvato. La glicemia compare in cima al pannello \"Farmaci\"." else "Glicemia disattivata."
+        GlucoseMonitor.settingsChanged(this)
     }
 }

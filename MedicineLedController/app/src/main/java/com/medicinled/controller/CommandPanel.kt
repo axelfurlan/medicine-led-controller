@@ -140,6 +140,9 @@ class CommandPanel(
         onClose?.let { header.addView(headerButton(R.drawable.ic_close, "Chiudi", it)) }
         addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) })
 
+        // Glucose from LibreLinkUp (hidden while no account is set in the settings).
+        addView(GlucoseCard(context), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(2) })
+
         gridView.orientation = VERTICAL
         addRow(Command.PRIMA_COLAZIONE, Command.DOPO_COLAZIONE, heightDp = 112, iconW = 48, iconH = 48)
         addRow(Command.PRANZO, Command.LOKELMA, heightDp = 104, iconW = 48, iconH = 48)
