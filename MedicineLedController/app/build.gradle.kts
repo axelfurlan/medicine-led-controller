@@ -1,7 +1,23 @@
 
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+fun loadProperties(file: File) = Properties().apply { if (file.isFile) file.inputStream().use(::load) }
+
+val appVersion = loadProperties(rootDir.resolve("version.properties"))
+
+// Where the app looks for its own updates: app-update.properties (git-ignored, in the repo root). Without it the app
+// is built with the update feature switched off. -PupdateConfig=<file> uses another file (for tests).
+val updateConfig = loadProperties(file(findProperty("updateConfig") ?: rootDir.resolve("../app-update.properties")))
+
+fun updateSetting(name: String, default: String = ""): String {
+    val value = updateConfig.getProperty(name, default).trim()
+    require(value.none { it == '"' || it == '\\' || it == '$' }) { "Invalid character in '$name' (app-update.properties)" }
+    return "\"$value\""
 }
 
 android {
@@ -12,8 +28,15 @@ android {
         applicationId = "com.medicinled.controller"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersion.getProperty("versionCode").toInt()
+        versionName = appVersion.getProperty("versionName")
+        buildConfigField("String", "UPDATE_API", updateSetting("api", "https://api.github.com"))
+        buildConfigField("String", "UPDATE_REPO", updateSetting("repo"))
+        buildConfigField("String", "UPDATE_TOKEN", updateSetting("token"))
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {

@@ -2,6 +2,7 @@
 /secrets.yaml
 /configuration.json
 /led-farmaci.yaml
+/app-update.properties
 
 # ESPHome build output
 .esphome/

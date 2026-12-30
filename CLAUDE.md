@@ -60,6 +60,17 @@ Set `connections.firmware_url` (HTTPS raw URL of `firmware.ota.bin` in a **priva
 
 Release: click **Publish firmware…** in the configurator (bottom bar). It regenerates `led-farmaci.yaml`/`configuration.json`/`secrets.yaml`, runs `esphome compile`, copies `firmware.ota.bin` + `.md5` into the local clone (`connections.firmware_repo`, default `../farmaci-firmware`, cloned if missing) and commits/pushes with the user's git credentials. Then tap "Aggiorna firmware ESP32" in the app settings (confirmation dialog; not in the overlay panel). The configurator runs ESPHome with the ESPHome Device Builder's `python.exe -m esphome` when that is installed, otherwise `esphome` from PATH. The first flash with this firmware still goes over the LAN with `esphome run led-farmaci.yaml --device <ip>`.
 
+## App updates (optional)
+
+The app updates itself from a **private** GitHub repository that holds only `version.json` and `medicine-led.apk` (local clone: `../farmaci-app`). `app-update.properties` in the root (git-ignored; see `app-update.example.properties`) gives the `repo` and a fine-grained read-only `token`; `app/build.gradle.kts` packs both into `BuildConfig`, so **anyone with the APK can read whatever the token can read**. Never point it at the firmware repository (its files contain passwords), never use a wider token, never publish the APK in a public repo. Without the file the app builds with updates switched off.
+
+Release: `python publish_app.py "Cosa cambia"` (the text is shown in the app, so write it in Italian). It checks the token's scope, raises `MedicineLedController/version.properties`, runs `assembleDebug`, refuses an APK signed with a different key than the published one (phones would reject it), commits and pushes to `../farmaci-app` over SSH, then reads `version.json` back with the app's token. Commit the new `version.properties` here afterwards.
+
+- `AppUpdater` (singleton, same listener pattern as `GlucoseMonitor`) asks for `version.json` when a screen or the overlay panel opens, at most every 6 hours, or on "Cerca aggiornamenti". A higher `versionCode` shows a notice in the overlay panel and a card at the top of `MainActivity`. "Aggiorna app" streams the APK into a `PackageInstaller` session, checks its SHA-256 and commits it. From Android 12 a self-update may go through without a confirmation; otherwise Android asks.
+- The app needs the "Install unknown apps" permission once per phone. The process is killed by the update; `UpdateReceiver` (`MY_PACKAGE_REPLACED`) brings the floating button back if it was showing (`AppSettings.setUpdating`).
+- When the token expires, updates stop and the app says so: publish with a new token and install that APK by hand once.
+- Test without GitHub: build with `-PupdateConfig=<file>`, where the file also sets `api=http://...` to a local server that answers `/repos/<repo>/contents/<file>`.
+
 ## MQTT protocol (shared contract)
 
 There are only two feeds, so the free Adafruit IO plan (10 feeds) is never a limit. Commands go to `<user>/feeds/<command_feed>` (`led-farmaci-command`) with the moment id as payload, `off` to end the reminder (steady red), or `led_spenti` / `led_accesi` to switch all LEDs off / on. The device answers on `<feedback_feed>`. The app also subscribes to `<user>/errors` and `<user>/throttle`.
@@ -75,6 +86,7 @@ esphome config led-farmaci.yaml          # validate
 esphome run led-farmaci.yaml             # compile + flash/OTA
 esphome logs led-farmaci.yaml
 cd MedicineLedController && ./gradlew assembleDebug    # Android build (gradlew.bat on Windows)
+python publish_app.py "Cosa cambia"      # build + publish the app update (see "App updates")
 ```
 
 ## Android app (`MedicineLedController/app/src/main/java/com/medicinled/controller/`)

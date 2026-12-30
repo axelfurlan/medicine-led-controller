@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
 import android.text.format.DateFormat
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -40,8 +41,15 @@ class MainActivity : Activity() {
     private lateinit var librePassword: EditText
     private lateinit var libreStatus: TextView
     private lateinit var panel: CommandPanel
+    private lateinit var newVersionCard: LinearLayout
+    private lateinit var newVersionTitle: TextView
+    private lateinit var newVersionText: TextView
+    private lateinit var installButton: Button
+    private lateinit var checkButton: Button
+    private lateinit var checkStatus: TextView
 
     private val listener: (MqttController.State) -> Unit = { render(it) }
+    private val updateListener: (AppUpdater.State) -> Unit = { renderUpdate(it) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,6 +60,15 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(247, 248, 250))
         }
         root.addView(TextView(this).apply { text = "Medicine LED"; textSize = 28f; setTextColor(Color.rgb(20, 33, 61)) })
+
+        // Shown only while a newer version is available.
+        newVersionCard = card(root)
+        newVersionTitle = TextView(this).apply { textSize = 18f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.rgb(20, 33, 61)) }
+        newVersionText = TextView(this).apply { textSize = 15f; setPadding(0, dp(6), 0, dp(6)); setTextColor(Color.DKGRAY) }
+        installButton = Button(this).apply { setOnClickListener { installUpdate() } }
+        newVersionCard.addView(newVersionTitle)
+        newVersionCard.addView(newVersionText)
+        newVersionCard.addView(installButton)
 
         val statusCard = card(root)
         mqttStatus = TextView(this).apply { textSize = 16f }
@@ -115,6 +132,16 @@ class MainActivity : Activity() {
         updateButton = Button(this).apply { text = "Aggiorna firmware ESP32"; setOnClickListener { confirmFirmwareUpdate() } }
         root.addView(updateButton)
 
+        section(root, "Aggiornamento app")
+        root.addView(TextView(this).apply {
+            text = "Versione installata: ${BuildConfig.VERSION_NAME}"
+            textSize = 14f; setTextColor(Color.DKGRAY)
+        })
+        checkButton = Button(this).apply { text = "Cerca aggiornamenti"; setOnClickListener { AppUpdater.check() } }
+        root.addView(checkButton)
+        checkStatus = TextView(this).apply { textSize = 15f; setPadding(0, dp(8), 0, 0) }
+        root.addView(checkStatus)
+
         val settings = AppSettings.load(this)
         host.setText(settings.host)
         port.setText(settings.port.toString())
@@ -149,6 +176,8 @@ class MainActivity : Activity() {
         super.onStart()
         MqttController.acquire(this)
         MqttController.addListener(listener)
+        AppUpdater.addListener(updateListener)
+        AppUpdater.checkIfDue()
     }
 
     override fun onResume() {
@@ -157,6 +186,7 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        AppUpdater.removeListener(updateListener)
         MqttController.removeListener(listener)
         MqttController.release()
         super.onStop()
@@ -181,6 +211,46 @@ class MainActivity : Activity() {
             .setMessage("Il dispositivo scarica la nuova versione e si riavvia: i LED restano spenti per circa un minuto. Non togliere l'alimentazione durante l'aggiornamento.")
             .setNegativeButton("Annulla", null)
             .setPositiveButton("Aggiorna") { _, _ -> MqttController.requestFirmwareUpdate() }
+            .show()
+    }
+
+    private fun renderUpdate(state: AppUpdater.State) {
+        val idle = state.phase == AppUpdater.Phase.IDLE
+        val color = if (state.isError) Color.rgb(198, 40, 40) else Color.DKGRAY
+        checkButton.isEnabled = AppUpdater.isConfigured && idle
+        checkStatus.text = if (AppUpdater.isConfigured) state.message else "Gli aggiornamenti automatici non sono attivi in questa versione."
+        checkStatus.setTextColor(color)
+
+        val release = state.release
+        newVersionCard.visibility = if (release == null) View.GONE else View.VISIBLE
+        if (release == null) return
+        newVersionTitle.text = "Nuova versione ${release.versionName}"
+        // Any message other than "version available" (which the title already says) replaces the description.
+        newVersionText.text = if (state.isError || state.phase == AppUpdater.Phase.INSTALLING || state.confirming) state.message else
+            listOf(release.notes, "L'app si chiude per qualche secondo. I LED e le impostazioni restano come sono.")
+                .filter { it.isNotBlank() }.joinToString("\n")
+        newVersionText.setTextColor(color)
+        installButton.isEnabled = idle
+        installButton.text = when (state.phase) {
+            AppUpdater.Phase.DOWNLOADING -> "Scaricamento ${state.progress}%"
+            AppUpdater.Phase.INSTALLING -> "Installazione…"
+            else -> "Aggiorna app"
+        }
+    }
+
+    private fun installUpdate() {
+        if (packageManager.canRequestPackageInstalls()) {
+            AppUpdater.install(this)
+            return
+        }
+        // Asked once per phone. Android may close the app when the permission is given, so the user taps the button again.
+        AlertDialog.Builder(this)
+            .setTitle("Consenti gli aggiornamenti")
+            .setMessage("Android chiede un permesso, solo la prima volta. Nella schermata che si apre attiva \"Consenti da questa origine\" per Medicine LED, poi torna qui e tocca di nuovo \"Aggiorna app\".")
+            .setNegativeButton("Annulla", null)
+            .setPositiveButton("Continua") { _, _ ->
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            }
             .show()
     }
 

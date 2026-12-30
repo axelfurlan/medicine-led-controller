@@ -72,6 +72,21 @@ object AppSettings {
         prefs(context).edit().putInt("sensor_days", days).apply()
     }
 
+    /** Set just before an update replaces the app: tells the new version to bring the floating button back. */
+    fun setUpdating(context: Context, overlayWasRunning: Boolean) {
+        // commit, not apply: the process is killed as soon as the update is installed.
+        prefs(context).edit().putBoolean("updating_overlay", overlayWasRunning).commit()
+    }
+
+    /** Clears and returns what [setUpdating] saved, or null when no update was under way. */
+    fun takeUpdating(context: Context): Boolean? {
+        val p = prefs(context)
+        if (!p.contains("updating_overlay")) return null
+        val overlayWasRunning = p.getBoolean("updating_overlay", false)
+        p.edit().remove("updating_overlay").commit()
+        return overlayWasRunning
+    }
+
     fun bubblePosition(context: Context): Pair<Int, Int>? {
         val p = prefs(context)
         if (!p.contains("bubble_x")) return null

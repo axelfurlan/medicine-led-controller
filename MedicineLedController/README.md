@@ -10,6 +10,7 @@ Android app (Kotlin) that controls the `led-farmaci` ESP32/ESPHome LED strip thr
 - **Spegni LED / Accendi LED**: under the grid, one tile switches all the LEDs off (dark) or back on (steady red). The device also does this by itself at 23:00 and 7:00. A medicine button pressed while the LEDs are off turns them on.
 - **Reminders persist**: closing the app, the phone sleeping or losing the network never touches the LEDs (there is no MQTT Last Will). On every (re)connection the app asks Adafruit IO for the last value of the feedback feed (`<feed>/get`), where the device keeps its current state, so the panel shows what the LEDs really show.
 - **Settings screen**: Adafruit IO connection, MQTT/device status, start/stop the floating button.
+- **App updates** (optional): when a newer version is published, the panel shows a notice and the settings screen an "Aggiorna app" button that downloads and installs it. See "App updates" in the root `CLAUDE.md`.
 
 ## MQTT protocol (matches `led-farmaci.yaml`)
 All commands go to one feed, `<user>/feeds/led-farmaci-command`; the payload says what to do:

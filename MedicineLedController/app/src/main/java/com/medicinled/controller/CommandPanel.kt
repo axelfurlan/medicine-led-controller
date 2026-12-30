@@ -98,13 +98,15 @@ class CommandTile(context: Context, val command: Command, iconWidthDp: Int, icon
 /**
  * The "Farmaci" panel: header, 2x4 grid of commands with "Spegni LED"/"Accendi LED" under it, "Spegni" (active view
  * only) and a feedback banner.
- * [onSettings] / [onQuit] / [onClose] add the gear / exit / X buttons to the header when not null.
+ * [onSettings] / [onQuit] / [onClose] add the gear / exit / X buttons to the header when not null; [onUpdate] adds a
+ * notice under it while a new version of the app is available.
  */
 class CommandPanel(
     context: Context,
     onSettings: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
     onQuit: (() -> Unit)? = null,
+    onUpdate: (() -> Unit)? = null,
 ) : LinearLayout(context) {
     private val tiles = mutableListOf<CommandTile>()
     private val gridView = LinearLayout(context)
@@ -120,6 +122,10 @@ class CommandPanel(
     private val bannerIcon = ImageView(context)
     private val bannerTitle = TextView(context)
     private val bannerDetail = TextView(context)
+    private var updateNotice: TextView? = null
+    private val updateListener: (AppUpdater.State) -> Unit = { state ->
+        updateNotice?.visibility = if (state.release == null) GONE else VISIBLE
+    }
 
     init {
         orientation = VERTICAL
@@ -139,6 +145,22 @@ class CommandPanel(
         onQuit?.let { header.addView(headerButton(R.drawable.ic_exit, "Esci dall'app", it)) }
         onClose?.let { header.addView(headerButton(R.drawable.ic_close, "Chiudi", it)) }
         addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) })
+
+        onUpdate?.let { action ->
+            val notice = TextView(context).apply {
+                text = "Nuova versione: tocca per aggiornare"
+                textSize = 15f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER_VERTICAL
+                minHeight = context.dp(48)
+                background = context.rounded(Color.rgb(24, 100, 171), 18)
+                foreground = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null, context.rounded(Color.WHITE, 18))
+                setPadding(context.dp(14), context.dp(8), context.dp(14), context.dp(8))
+                visibility = GONE
+                setOnClickListener { action() }
+            }
+            updateNotice = notice
+            addView(notice, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) })
+        }
 
         // Glucose from LibreLinkUp (hidden while no account is set in the settings).
         addView(GlucoseCard(context), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(2) })
@@ -177,6 +199,16 @@ class CommandPanel(
         bannerTexts.addView(bannerDetail)
         banner.addView(bannerTexts, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(banner, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dp(10) })
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (updateNotice != null) AppUpdater.addListener(updateListener)
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        AppUpdater.removeListener(updateListener)
     }
 
     private fun headerButton(icon: Int, description: String, action: () -> Unit) = ImageView(context).apply {

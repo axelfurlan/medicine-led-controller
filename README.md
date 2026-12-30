@@ -27,6 +27,9 @@ It has three parts that talk through one [Adafruit IO](https://io.adafruit.com) 
 4. **App:** copy your `configuration.json` to `MedicineLedController/app/src/main/assets/configuration.json`
    (it supplies the medicine names), open `MedicineLedController` in Android Studio and run it on a phone
    (Android 8+). Enter your Adafruit IO username and key in the app.
+5. **App updates (optional):** to let the installed copies update themselves, create a *private* GitHub repository for
+   the APK, copy `app-update.example.properties` to `app-update.properties`, fill it in and run
+   `python publish_app.py "What changed"`. The phones need that APK installed by hand once.
 
 ## MQTT protocol
 

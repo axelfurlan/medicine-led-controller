@@ -157,7 +157,7 @@ class OverlayService : Service() {
     }
 
     private fun createPanel() {
-        panel = CommandPanel(this, onSettings = ::openSettings, onClose = ::collapse, onQuit = ::quitApp)
+        panel = CommandPanel(this, onSettings = ::openSettings, onClose = ::collapse, onQuit = ::quitApp, onUpdate = ::openSettings)
         panel.elevation = dp(8).toFloat()
         panelRoot = ScrollView(this).apply {
             val p = dp(8)
@@ -242,6 +242,7 @@ class OverlayService : Service() {
         removeQuietly(bubble)
         wm.addView(panelRoot, panelParams)
         panel.render(MqttController.state)
+        AppUpdater.checkIfDue()
         panel.alpha = 0f
         panel.scaleX = 0.92f
         panel.scaleY = 0.92f
