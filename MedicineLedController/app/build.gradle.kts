@@ -35,6 +35,15 @@ android {
         buildConfigField("String", "UPDATE_TOKEN", updateSetting("token"))
     }
 
+    // Phones accept an update only if it is signed with the same key as the installed app, so every computer uses the
+    // one kept in the private firmware repository (cloned beside this one) instead of its own ~/.android/debug.keystore.
+    val sharedKeystore = rootDir.resolve("../../farmaci-firmware/config/debug.keystore")
+    if (sharedKeystore.isFile) {
+        signingConfigs.getByName("debug") { storeFile = sharedKeystore }
+    } else {
+        logger.warn("$sharedKeystore not found: the APK is signed with this computer's own debug key.")
+    }
+
     buildFeatures {
         buildConfig = true
     }

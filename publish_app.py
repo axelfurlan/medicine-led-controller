@@ -72,7 +72,7 @@ def github(settings, path):
 def check_settings():
     """The token ends up inside the APK, so it must be able to read the app's repository and nothing private besides."""
     if not UPDATE_FILE.is_file():
-        raise PublishError(f"{UPDATE_FILE.name} not found: copy app-update.example.properties and fill it in.")
+        raise PublishError(f"{UPDATE_FILE.name} not found: copy it from farmaci-firmware/config, or fill in app-update.example.properties.")
     settings = read_properties(UPDATE_FILE)
     repo, token = settings.get("repo", ""), settings.get("token", "")
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or repo.startswith("YOUR_"):
@@ -145,7 +145,7 @@ def publish(notes, version_name=None):
         certificate = signer(BUILT_APK)
         if published.get("signer", certificate) != certificate:
             raise PublishError("This computer signs the app with a different key than the published version, so the phones "
-                               "would refuse the update. Build on the usual computer, or copy its ~/.android/debug.keystore here.")
+                               "would refuse the update. Clone or update farmaci-firmware beside this repository: it has the right key.")
         data = BUILT_APK.read_bytes()
         shutil.copyfile(BUILT_APK, CLONE_DIR / APK_NAME)
         manifest.write_text(json.dumps({

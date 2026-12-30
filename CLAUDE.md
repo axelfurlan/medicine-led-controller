@@ -68,6 +68,8 @@ Release: `python publish_app.py "Cosa cambia"` (the text is shown in the app, so
 
 - `AppUpdater` (singleton, same listener pattern as `GlucoseMonitor`) asks for `version.json` when a screen or the overlay panel opens, at most every 6 hours, or on "Cerca aggiornamenti". A higher `versionCode` shows a notice in the overlay panel and a card at the top of `MainActivity`. "Aggiorna app" streams the APK into a `PackageInstaller` session, checks its SHA-256 and commits it. From Android 12 a self-update may go through without a confirmation; otherwise Android asks.
 - The app needs the "Install unknown apps" permission once per phone. The process is killed by the update; `UpdateReceiver` (`MY_PACKAGE_REPLACED`) brings the floating button back if it was showing (`AppSettings.setUpdating`).
+- The signing key is `config/debug.keystore` in the private firmware repository, cloned beside this one (`../farmaci-firmware`): `app/build.gradle.kts` uses it when it is there, on any computer, and falls back to the computer's own debug key (with a warning) when it is not.
+- **Another computer:** clone `medicine-led-controller` and `farmaci-firmware` side by side, then copy `configuration.json`, `secrets.yaml` and `app-update.properties` from `farmaci-firmware/config` to the root here. Nothing keeps those copies in sync: after changing one of these files, copy it back there and push, or the next computer publishes old data (e.g. firmware with the wrong Wi-Fi).
 - When the token expires, updates stop and the app says so: publish with a new token and install that APK by hand once.
 - Test without GitHub: build with `-PupdateConfig=<file>`, where the file also sets `api=http://...` to a local server that answers `/repos/<repo>/contents/<file>`.
 
