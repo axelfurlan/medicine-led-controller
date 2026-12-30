@@ -31,6 +31,13 @@ It has three parts that talk through one [Adafruit IO](https://io.adafruit.com) 
    the APK, copy `app-update.example.properties` to `app-update.properties`, fill it in and run
    `python publish_app.py "What changed"`. The phones need that APK installed by hand once.
 
+### Working on several computers
+
+The private files (`configuration.json`, `secrets.yaml`, `app-update.properties`) and the key that signs the app are
+not in this repository. Keep them in the `config` folder of a *private* repository named `farmaci-firmware`, cloned
+beside this one, and copy the first three to the root here on each computer. The build finds the key by itself, as
+`../farmaci-firmware/config/debug.keystore`; phones accept an update only if it is signed with the same key.
+
 ## MQTT protocol
 
 All commands go to `<user>/feeds/led-farmaci-command`; the payload is a moment id from `configuration.json`
